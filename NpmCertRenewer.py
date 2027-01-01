@@ -57,6 +57,136 @@ class NpmCertRenewer:
     def clear_cooldowns(cls):
         cls._failed_cooldown.clear()
 
+    def _authenticate(self, npm_url: str, identity: str, secret: str, timeout: int):
+        try:
+            auth_resp = requests.post(
+                f"{npm_url}/api/tokens",
+                json={"identity": identity, "secret": secret},
+                timeout=timeout,
+            )
+            if auth_resp.status_code < 200 or auth_resp.status_code > 299:
+                msg = f"Failed to authenticate on NPM ({npm_url}/api/tokens): HTTP {auth_resp.status_code} - {auth_resp.text}"
+                self.logger.error(f"[NpmCertRenewer] {msg}")
+                return None, msg
+            token_data = auth_resp.json()
+            jwt_token = token_data.get("token") if isinstance(token_data, dict) else None
+            if not jwt_token:
+                msg = "NPM /api/tokens response did not contain a valid token"
+                self.logger.error(f"[NpmCertRenewer] {msg}")
+                return None, msg
+            return jwt_token, None
+        except Exception as e:
+            msg = f"Exception authenticating on NPM ({npm_url}/api/tokens): {str(e)}"
+            self.logger.error(f"[NpmCertRenewer] {msg}")
+            return None, msg
+
+    @staticmethod
+    def _is_host_enabled(raw_enabled: Any) -> bool:
+        if raw_enabled is None:
+            return True
+        if isinstance(raw_enabled, bool):
+            return raw_enabled
+        if isinstance(raw_enabled, (int, float)):
+            return raw_enabled != 0
+        return str(raw_enabled).strip().lower() not in ("0", "false", "no", "n", "")
+
+    def list_proxy_hosts(self) -> Dict[str, Any]:
+        npm_url = os.getenv("NPM_URL", "http://nginx:81").rstrip("/")
+        identity = os.getenv("NPM_IDENTITY", "").strip()
+        secret = os.getenv("NPM_SECRET", "").strip()
+
+        if not identity or not secret:
+            msg = "NPM_IDENTITY/NPM_SECRET not configured"
+            self.logger.error(f"[NpmCertRenewer] {msg}")
+            return {
+                "status": "error",
+                "message": msg,
+                "count": 0,
+                "domains": [],
+                "hosts": [],
+            }
+
+        timeout = self._get_int_env("NPM_REQUEST_TIMEOUT", 120)
+        jwt_token, auth_err = self._authenticate(npm_url, identity, secret, timeout)
+        if auth_err:
+            return {
+                "status": "error",
+                "message": auth_err,
+                "count": 0,
+                "domains": [],
+                "hosts": [],
+            }
+
+        headers = {
+            "Authorization": f"Bearer {jwt_token}",
+            "Content-Type": "application/json",
+        }
+
+        try:
+            list_resp = requests.get(
+                f"{npm_url}/api/nginx/proxy-hosts",
+                headers=headers,
+                timeout=timeout,
+            )
+            if list_resp.status_code < 200 or list_resp.status_code > 299:
+                msg = f"Failed to list NPM proxy hosts: HTTP {list_resp.status_code} - {list_resp.text}"
+                self.logger.error(f"[NpmCertRenewer] {msg}")
+                return {
+                    "status": "error",
+                    "message": msg,
+                    "count": 0,
+                    "domains": [],
+                    "hosts": [],
+                }
+            raw_hosts = list_resp.json()
+            if not isinstance(raw_hosts, list):
+                raw_hosts = []
+        except Exception as e:
+            msg = f"Exception listing NPM proxy hosts: {str(e)}"
+            self.logger.error(f"[NpmCertRenewer] {msg}")
+            return {
+                "status": "error",
+                "message": msg,
+                "count": 0,
+                "domains": [],
+                "hosts": [],
+            }
+
+        unique_domains = set()
+        active_hosts: List[Dict[str, Any]] = []
+
+        for host in raw_hosts:
+            if not isinstance(host, dict):
+                continue
+            if not self._is_host_enabled(host.get("enabled")):
+                continue
+            raw_domains = host.get("domain_names") or []
+            if not isinstance(raw_domains, list):
+                raw_domains = [str(raw_domains)]
+            clean_domains = sorted(
+                {str(d).strip().lower() for d in raw_domains if d and str(d).strip()}
+            )
+            if not clean_domains:
+                continue
+            unique_domains.update(clean_domains)
+            active_hosts.append(
+                {
+                    "id": host.get("id"),
+                    "domain_names": clean_domains,
+                    "forward_host": host.get("forward_host"),
+                    "forward_port": host.get("forward_port"),
+                    "enabled": True,
+                }
+            )
+
+        sorted_domains = sorted(unique_domains)
+        return {
+            "status": "ok",
+            "count": len(sorted_domains),
+            "domains": sorted_domains,
+            "hosts": active_hosts,
+        }
+
     def renew_certificates(
         self,
         threshold_days: Optional[int] = None,

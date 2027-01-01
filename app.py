@@ -58,5 +58,13 @@ def renew_npm_certificates():
     return jsonify(result), status_code
 
 
+@app.route('/npm/proxy-hosts', methods=['GET'])
+@http_repository.get_cross_origin()()
+def list_npm_proxy_hosts():
+    result = npm_cert_renewer.list_proxy_hosts()
+    status_code = 500 if result.get("status") == "error" else 200
+    return jsonify(result), status_code
+
+
 if __name__ == '__main__':
     starter.start()

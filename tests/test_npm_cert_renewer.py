@@ -230,6 +230,117 @@ class TestNpmCertRenewer(unittest.TestCase):
                 cert_id=2,
             )
 
+    @patch("NpmCertRenewer.requests.post")
+    @patch("NpmCertRenewer.requests.get")
+    def test_list_proxy_hosts_filters_disabled_and_deduplicates(self, mock_get, mock_post):
+        mock_post.return_value = MagicMock(status_code=200, json=lambda: {"token": "jwt-token"})
+        mock_get.return_value = MagicMock(
+            status_code=200,
+            json=lambda: [
+                {
+                    "id": 1,
+                    "enabled": 1,
+                    "domain_names": ["Cameras.CscTracker.com", "cameras.csctracker.com"],
+                    "forward_host": "frigate",
+                    "forward_port": 8000,
+                },
+                {
+                    "id": 2,
+                    "enabled": True,
+                    "domain_names": ["curadoria.csctracker.com", "auth.csctracker.com"],
+                    "forward_host": "broker_curador",
+                    "forward_port": 8000,
+                },
+                {
+                    "id": 3,
+                    "enabled": 0,
+                    "domain_names": ["disabled.csctracker.com"],
+                    "forward_host": "old",
+                    "forward_port": 80,
+                },
+                {
+                    "id": 4,
+                    "enabled": False,
+                    "domain_names": ["off.csctracker.com"],
+                },
+                {
+                    "id": 5,
+                    "enabled": True,
+                    "domain_names": ["  ", ""],
+                },
+            ],
+        )
+
+        renewer = NpmCertRenewer()
+        result = renewer.list_proxy_hosts()
+
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["count"], 3)
+        self.assertEqual(
+            result["domains"],
+            [
+                "auth.csctracker.com",
+                "cameras.csctracker.com",
+                "curadoria.csctracker.com",
+            ],
+        )
+        self.assertEqual(len(result["hosts"]), 2)
+
+    @patch("NpmCertRenewer.requests.post")
+    def test_list_proxy_hosts_handles_auth_and_network_errors(self, mock_post):
+        mock_post.return_value = MagicMock(status_code=401, text="Invalid credentials")
+        renewer = NpmCertRenewer()
+        res_auth = renewer.list_proxy_hosts()
+        self.assertEqual(res_auth["status"], "error")
+        self.assertEqual(res_auth["domains"], [])
+
+        mock_post.side_effect = RuntimeError("Connection refused")
+        res_net = renewer.list_proxy_hosts()
+        self.assertEqual(res_net["status"], "error")
+        self.assertIn("Connection refused", res_net["message"])
+
+    @patch("NpmCertRenewer.requests.post")
+    @patch("NpmCertRenewer.requests.get")
+    def test_list_proxy_hosts_handles_list_http_error(self, mock_get, mock_post):
+        mock_post.return_value = MagicMock(status_code=200, json=lambda: {"token": "jwt-token"})
+        mock_get.return_value = MagicMock(status_code=502, text="Bad Gateway")
+        renewer = NpmCertRenewer()
+        result = renewer.list_proxy_hosts()
+        self.assertEqual(result["status"], "error")
+        self.assertIn("502", result["message"])
+
+    def test_app_route_list_proxy_hosts_ok_and_error(self):
+        with patch("csctracker_py_core.starter.Starter.start"), patch(
+            "csctracker_py_core.starter.SchedulerService.init"
+        ), patch("ScheduleJobs.ScheduleJobs.init"):
+            import app as app_module
+
+        client = app_module.app.test_client()
+        ok_payload = {
+            "status": "ok",
+            "count": 2,
+            "domains": ["auth.csctracker.com", "cameras.csctracker.com"],
+            "hosts": [],
+        }
+        with patch.object(
+            app_module.npm_cert_renewer,
+            "list_proxy_hosts",
+            return_value=ok_payload,
+        ):
+            resp = client.get("/npm/proxy-hosts")
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.get_json(), ok_payload)
+
+        err_payload = {"status": "error", "message": "NPM offline", "count": 0, "domains": [], "hosts": []}
+        with patch.object(
+            app_module.npm_cert_renewer,
+            "list_proxy_hosts",
+            return_value=err_payload,
+        ):
+            resp_err = client.get("/npm/proxy-hosts")
+            self.assertEqual(resp_err.status_code, 500)
+            self.assertEqual(resp_err.get_json(), err_payload)
+
 
 if __name__ == "__main__":
     unittest.main()
