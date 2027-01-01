@@ -1,13 +1,14 @@
-Release Notes - v27.53.001
+Release Notes - v27.01.001
 
-Abaixo estão as notas de atualização para a versão v27.53.001. Esta versão introduz a integração e exposição dos proxy hosts gerenciados pelo Nginx Proxy Manager (NPM), viabilizando uma gestão centralizada e automatizada dos certificados e rotas cadastradas. A entrega inclui o novo módulo NpmCertRenewer com cobertura de testes unitários dedicada, além de melhorias no empacotamento da aplicação e atualização de dependências.
+Abaixo estão as notas de atualização para a versão v27.01.001. Esta versão foca na integração com o Nginx Proxy Manager (NPM), introduzindo novas rotas e rotinas para expor e gerenciar hosts de proxy e renovações de certificados com cobertura completa de testes. Adicionalmente, foram aplicadas manutenções de esteira para controle de versão e refinamento de build da aplicação.
 
 ## 🚀 Features
-* **NPM Integration / Cert Renewer:** Implementação do módulo `NpmCertRenewer` e inclusão de endpoints no `app.py` para consultar e expor os proxy hosts configurados no Nginx Proxy Manager (NPM). A alteração atende à demanda de rastreamento e renovação centralizada de certificados SSL/TLS, permitindo que a aplicação mapeie ativamente os domínios atendidos pelo proxy reverso e identifique anomalias ou vencimentos de forma programática. O impacto prático é uma operação mais resiliente e observável, minimizando riscos de indisponibilidade por expiração de certificados e simplificando a comunicação entre o orquestrador e a API do NPM (`NpmCertRenewer.py`).
+* **NPM Proxy Integration:** Implementação da funcionalidade para expor e gerenciar os proxy-hosts do Nginx Proxy Manager (NPM) através da nova classe `NpmCertRenewer`, integrando novos endpoints no `app.py`, gerenciamento de dependências e testes automatizados unitários dedicados. A motivação técnica foi centralizar e automatizar a consulta e ciclo de vida dos certificados e roteamentos gerenciados pelo NPM, trazendo maior visibilidade operacional, desacoplamento e garantindo a resiliência do ecossistema de proxies e SSL (`NpmCertRenewer.py`).
   * *Commit: `649ccbd` | Autor: @krlsedu*
 
 ## 🐛 Fixes
 *(Nenhuma alteração desta categoria nesta versão)*
 
 ## 🔧 Chore
-*(Nenhuma alteração desta categoria nesta versão)*
+* **CI/CD & Versionamento:** Atualização dos metadados de versão e disparo manual de build de pipeline, alinhando as marcações de versionamento interno e o histórico de documentação do projeto. A mudança teve como objetivo manter a rastreabilidade da esteira de deploy e sincronizar os artefatos gerados pelo processo de integração contínua (`version.txt`).
+  * *Commit: `f203a00` | Autor: @krlsedu*
